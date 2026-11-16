@@ -1,29 +1,66 @@
-
 """
 Run the main adventure game.
 
-The main loop lets the player fight monsters, sleep, or quit.
+Players can start a new game, load a saved game,
+fight monsters, shop, and save their progress.
 """
 
 import gamefunctions
 
 
+def new_game():
+    """Create and return a new player state."""
+    return {
+        "player_name": gamefunctions.get_player_name(),
+        "player_health": 30,
+        "player_gold": 1000,
+        "player_inventory": [],
+        "equipped_weapon": None,
+        "equipped_shield": None
+    }
+
+
 def main():
     """Run the main game loop."""
-    player_name = gamefunctions.get_player_name()
-    health = 30
-    gold = 10
-
-    gamefunctions.print_welcome()
-    print(f"\nWelcome, {player_name}!")
+    print("\n===== Adventure Game =====")
+    print("1. Start a new game")
+    print("2. Load a saved game")
 
     while True:
-        action = gamefunctions.get_town_action(health, gold)
+        choice = input("Choose an option: ").strip()
+
+        if choice == "1":
+            state = new_game()
+            break
+        elif choice == "2":
+            state = gamefunctions.load_game()
+            if state is not None:
+                break
+            print("Starting a new game instead.")
+            state = new_game()
+            break
+        else:
+            print("Please enter 1 or 2.")
+
+    gamefunctions.print_welcome()
+    print(f"\nWelcome, {state['player_name']}!")
+
+    while True:
+        action = gamefunctions.get_town_action(state)
+
         if action == "1":
-            health, gold = gamefunctions.fight_monster(health, gold)
+            gamefunctions.fight_monster(state)
         elif action == "2":
-            health, gold = gamefunctions.sleep(health, gold)
+            gamefunctions.sleep(state)
         elif action == "3":
+            gamefunctions.show_shop(state)
+        elif action == "4":
+            gamefunctions.show_inventory(state)
+        elif action == "5":
+            gamefunctions.save_game(state)
+            print("Your game has been saved. Goodbye!")
+            break
+        elif action == "6":
             print("Thanks for playing!")
             break
 

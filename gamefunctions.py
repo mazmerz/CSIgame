@@ -2,6 +2,7 @@
 # Mazzie Merzanis
 # 10/18/26
 
+import json
 
 """
 Provide helper functions for the text-based adventure game.
@@ -50,11 +51,14 @@ def get_town_action(state):
         print("2) Sleep")
         print("3) Visit shop")
         print("4) View inventory / Equip items")
-        print("5) Quit")
+        print("5) Save and Quit")
+        print("6) Quit without saving")
 
         action = input("Choose an option: ").strip()
-        if action in ("1", "2", "3", "4", "5"):
+
+        if action in ("1", "2", "3", "4", "5", "6"):
             return action
+
         print("Invalid choice. Try again.")
 
 
@@ -356,6 +360,49 @@ def sleep(state):
         state["player_gold"] -= 5
         state["player_health"] = MAX_HEALTH
         print("You rested and restored your HP!")
+
+def save_game(state):
+    """Save the player's current game state to a JSON file."""
+    save_data = {
+        "player_name": state["player_name"],
+        "player_health": state["player_health"],
+        "player_gold": state["player_gold"],
+        "player_inventory": state["player_inventory"]
+    }
+
+    with open("savegame.json", "w") as save_file:
+        json.dump(save_data, save_file, indent=4)
+
+    print("Game saved successfully!")
+
+
+def load_game():
+    """Load a saved game from a JSON file."""
+    try:
+        with open("savegame.json", "r") as save_file:
+            state = json.load(save_file)
+
+        state["equipped_weapon"] = None
+        state["equipped_shield"] = None
+
+        for item in state["player_inventory"]:
+            if item.get("equipped") and item["type"] == "weapon":
+                state["equipped_weapon"] = item
+            elif item.get("equipped") and item["type"] == "shield":
+                state["equipped_shield"] = item
+
+        print("Game loaded successfully!")
+        return state
+
+    except FileNotFoundError:
+        print("No saved game was found.")
+        return None
+
+    except (json.JSONDecodeError, KeyError, TypeError):
+        print("The save file is invalid or damaged.")
+        return None
+
+
 
 
 if __name__ == "__main__":
