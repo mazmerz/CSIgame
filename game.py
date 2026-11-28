@@ -1,8 +1,9 @@
+
 """
 Run the main adventure game.
 
-Players can start a new game, load a saved game,
-fight monsters, shop, and save their progress.
+Players can start or load a game, explore the map,
+fight monsters, shop, manage inventory, and save progress.
 """
 
 import gamefunctions
@@ -16,7 +17,8 @@ def new_game():
         "player_gold": 1000,
         "player_inventory": [],
         "equipped_weapon": None,
-        "equipped_shield": None
+        "equipped_shield": None,
+        "map_state": gamefunctions.create_map_state()
     }
 
 
@@ -49,7 +51,16 @@ def main():
         action = gamefunctions.get_town_action(state)
 
         if action == "1":
-            gamefunctions.fight_monster(state)
+            while True:
+                result = gamefunctions.map_interface(state["map_state"])
+
+                if result == "town":
+                    break
+
+                elif result == "monster":
+                    gamefunctions.fight_monster(state)
+                    gamefunctions.respawn_monster(state["map_state"])
+
         elif action == "2":
             gamefunctions.sleep(state)
         elif action == "3":
@@ -67,3 +78,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

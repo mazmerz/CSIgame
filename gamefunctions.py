@@ -1,17 +1,14 @@
-# Adventure Functions
-# Mazzie Merzanis
-# 10/18/26
-
-import json
 
 """
 Provide helper functions for the text-based adventure game.
 
-Includes town actions, combat, healing, shopping, inventory,
-equipment, and monsters.
+Includes town actions, combat, shopping, inventory, equipment,
+saving/loading, and map exploration.
 """
 
 import random
+import json
+
 
 MAX_HEALTH = 30
 
@@ -26,6 +23,8 @@ SHOP_ITEMS = {
           "price": 150, "target": "Dragon"}
 }
 
+
+# -------------------- GENERAL FUNCTIONS --------------------
 
 def print_welcome():
     """Display the welcome message."""
@@ -47,7 +46,7 @@ def get_town_action(state):
     while True:
         print("\n===== Town =====")
         print(f"HP: {state['player_health']} | Gold: {state['player_gold']}")
-        print("1) Fight a monster")
+        print("1) Explore")
         print("2) Sleep")
         print("3) Visit shop")
         print("4) View inventory / Equip items")
@@ -55,11 +54,21 @@ def get_town_action(state):
         print("6) Quit without saving")
 
         action = input("Choose an option: ").strip()
-
         if action in ("1", "2", "3", "4", "5", "6"):
             return action
-
         print("Invalid choice. Try again.")
+
+
+# -------------------- SHOP / PURCHASING --------------------
+
+def print_shop_menu():
+    """Display the shop items."""
+    print("\n===== Adventure Shop =====")
+    print("1. Health Potion - $25")
+    print("2. Iron Sword - $100")
+    print("3. Shield - $75")
+    print("4. Fire Bomb - $150")
+    print("5. Leave Shop")
 
 
 def purchase_item(itemPrice, startingMoney, quantityToPurchase=1):
@@ -76,29 +85,21 @@ def purchase_item(itemPrice, startingMoney, quantityToPurchase=1):
 
 
 def show_shop(state):
-    """Display shop items and allow the player to purchase them."""
+    """Allow the player to purchase items."""
     while True:
-        print("\n===== Adventure Shop =====")
+        print_shop_menu()
         print(f"Your gold: {state['player_gold']}")
-        print("1. Health Potion - 25 gold")
-        print("2. Iron Sword - 100 gold")
-        print("3. Shield - 75 gold")
-        print("4. Fire Bomb - 150 gold")
-        print("5. Leave shop")
-
         choice = input("Choose an item: ").strip()
 
         if choice == "5":
-            break
+            return
         if choice not in SHOP_ITEMS:
             print("Invalid choice.")
             continue
 
         item_info = SHOP_ITEMS[choice]
-        quantity_text = input("How many would you like to buy? ").strip()
-
         try:
-            quantity = int(quantity_text)
+            quantity = int(input("How many would you like to buy? "))
             if quantity <= 0:
                 print("Enter a positive quantity.")
                 continue
@@ -118,21 +119,24 @@ def show_shop(state):
 
         for _ in range(purchased):
             new_item = item_info.copy()
+
             if "maxDurability" in new_item:
                 new_item["currentDurability"] = new_item["maxDurability"]
+
             new_item["equipped"] = False
-            del new_item["price"]
+            new_item.pop("price", None)
             state["player_inventory"].append(new_item)
 
         print(f"You purchased {purchased} {item_info['name']}(s)!")
 
 
-def show_inventory(state):
-    """Display inventory and allow the player to manage items."""
-    inventory = state["player_inventory"]
+# -------------------- INVENTORY / EQUIPMENT --------------------
 
+def show_inventory(state):
+    """Display the inventory and allow equipment or potion use."""
     while True:
         print("\n===== Inventory =====")
+        inventory = state["player_inventory"]
 
         if not inventory:
             print("Your inventory is empty.")
@@ -164,15 +168,17 @@ def show_inventory(state):
 
 
 def equip_item(state, item_type):
-    """Let the player equip an item of the requested type."""
-    inventory = state["player_inventory"]
+    """Allow the player to equip an item of a certain type."""
     available = [
-        item for item in inventory
+        item for item in state["player_inventory"]
         if item["type"] == item_type
         and item.get("currentDurability", 1) > 0
     ]
 
-    equipped_key = "equipped_weapon" if item_type == "weapon" else "equipped_shield"
+    equipped_key = (
+        "equipped_weapon" if item_type == "weapon"
+        else "equipped_shield"
+    )
 
     if not available:
         print(f"You don't have any usable {item_type}s.")
@@ -191,24 +197,28 @@ def equip_item(state, item_type):
         return
 
     if choice == 0:
-        if state[equipped_key]:
-            state[equipped_key]["equipped"] = False
+        current = state[equipped_key]
+        if current:
+            current["equipped"] = False
         state[equipped_key] = None
         print(f"Your {item_type} is unequipped.")
+
     elif 1 <= choice <= len(available):
-        if state[equipped_key]:
-            state[equipped_key]["equipped"] = False
+        current = state[equipped_key]
+        if current:
+            current["equipped"] = False
 
         selected = available[choice - 1]
         selected["equipped"] = True
         state[equipped_key] = selected
         print(f"You equipped the {selected['name']}!")
+
     else:
         print("Invalid choice.")
 
 
 def use_health_potion(state):
-    """Use a health potion to restore player health."""
+    """Use a potion to restore health and remove it from inventory."""
     for item in state["player_inventory"]:
         if item["type"] == "consumable":
             if state["player_health"] >= MAX_HEALTH:
@@ -226,8 +236,10 @@ def use_health_potion(state):
     print("You don't have a health potion.")
 
 
+# -------------------- MONSTERS / COMBAT --------------------
+
 def random_monster():
-    """Generate a monster with randomized statistics and reward."""
+    """Generate a monster with random statistics and reward."""
     monster_type = random.randint(1, 3)
 
     if monster_type == 1:
@@ -264,13 +276,14 @@ def get_user_fight_action():
         print("\n1) Fight")
         print("2) Run away")
         action = input("Choose an option: ").strip()
+
         if action in ("1", "2"):
             return action
         print("Invalid choice. Enter 1 or 2.")
 
 
 def fight_monster(state):
-    """Run combat using the player's state dictionary."""
+    """Run combat and update the player's state."""
     if state["player_health"] <= 0:
         print("You are too weak to fight. Sleep to restore your HP.")
         return
@@ -285,38 +298,37 @@ def fight_monster(state):
         print(f"Your gold: {state['player_gold']}")
 
         action = get_user_fight_action()
-
         if action == "2":
             print("You ran away!")
             break
 
-        # Give the player a choice to use a fire bomb against a dragon.
-        if monster["name"] == "Dragon":
-            bombs = [
-                item for item in state["player_inventory"]
-                if item["type"] == "special"
-                and item["target"] == "Dragon"
-            ]
-            if bombs:
-                use_bomb = input(
-                    "Use a Fire Bomb to defeat the dragon? (y/n): "
-                ).strip().lower()
+        bombs = [
+            item for item in state["player_inventory"]
+            if item["type"] == "special"
+            and item.get("target") == monster["name"]
+        ]
 
-                if use_bomb == "y":
-                    monster["health"] = 0
-                    state["player_inventory"].remove(bombs[0])
-                    print("The Fire Bomb defeats the dragon instantly!")
-                    break
+        if bombs:
+            use_bomb = input(
+                "Use Fire Bomb to defeat this monster? (y/n): "
+            ).strip().lower()
+
+            if use_bomb == "y":
+                monster["health"] = 0
+                state["player_inventory"].remove(bombs[0])
+                print("The Fire Bomb defeats the monster instantly!")
+                break
 
         damage = random.randint(5, 10)
         weapon = state["equipped_weapon"]
 
-        if weapon:
+        if weapon and weapon["currentDurability"] > 0:
             damage += 5
             weapon["currentDurability"] -= 1
             print("Your sword adds 5 damage!")
 
             if weapon["currentDurability"] <= 0:
+                weapon["currentDurability"] = 0
                 print("Your sword broke!")
                 weapon["equipped"] = False
                 state["equipped_weapon"] = None
@@ -328,12 +340,13 @@ def fight_monster(state):
             damage = random.randint(1, monster["power"])
             shield = state["equipped_shield"]
 
-            if shield:
+            if shield and shield["currentDurability"] > 0:
                 damage = max(0, damage - 3)
                 shield["currentDurability"] -= 1
                 print("Your shield blocks some damage!")
 
                 if shield["currentDurability"] <= 0:
+                    shield["currentDurability"] = 0
                     print("Your shield broke!")
                     shield["equipped"] = False
                     state["equipped_shield"] = None
@@ -351,7 +364,7 @@ def fight_monster(state):
 
 
 def sleep(state):
-    """Spend 5 gold to restore the player's health."""
+    """Spend 5 gold to restore player health."""
     if state["player_health"] >= MAX_HEALTH:
         print("Your HP is already full!")
     elif state["player_gold"] < 5:
@@ -361,13 +374,144 @@ def sleep(state):
         state["player_health"] = MAX_HEALTH
         print("You rested and restored your HP!")
 
+
+# -------------------- MAP MODEL / INTERFACE --------------------
+
+def create_map_state():
+    """Create and return a new 10 by 10 map state."""
+    town = (9, 9)
+    player = town
+
+    monster = (random.randint(0, 8), random.randint(0, 8))
+
+    return {
+        "player_position": player,
+        "town_position": town,
+        "monster_position": monster,
+        "has_left_town": False
+    }
+
+
+def move_player(game_state, direction):
+    """
+    Move player one grid space.
+    Returns moved, blocked, returned_to_town, or monster_encounter.
+    """
+    x, y = game_state["player_position"]
+
+    if direction == "up":
+        y -= 1
+    elif direction == "down":
+        y += 1
+    elif direction == "left":
+        x -= 1
+    elif direction == "right":
+        x += 1
+    else:
+        return "blocked"
+
+    if x < 0 or x > 9 or y < 0 or y > 9:
+        return "blocked"
+
+    game_state["player_position"] = (x, y)
+
+    if (x, y) != game_state["town_position"]:
+        game_state["has_left_town"] = True
+
+    if (x, y) == game_state["monster_position"]:
+        return "monster_encounter"
+
+    if (x, y) == game_state["town_position"]:
+        if game_state["has_left_town"]:
+            return "returned_to_town"
+
+    return "moved"
+
+
+def display_map(map_state):
+    """Display the map based on its current state."""
+    print("\n===== World Map =====")
+
+    for y in range(10):
+        row = []
+
+        for x in range(10):
+            position = (x, y)
+
+            if position == map_state["player_position"]:
+                symbol = "P"
+            elif position == map_state["town_position"]:
+                symbol = "T"
+            elif position == map_state["monster_position"]:
+                symbol = "M"
+            else:
+                symbol = "."
+
+            row.append(symbol)
+
+        print(" ".join(row))
+
+    print("\nW = Up | S = Down | A = Left | D = Right")
+    print("Q = Return to town menu")
+
+
+def map_interface(map_state):
+    """Run the map interface until town or monster is reached."""
+    while True:
+        display_map(map_state)
+        direction = input("Move (W/A/S/D) or Q: ").strip().lower()
+
+        if direction == "q":
+            return "town"
+
+        directions = {
+            "w": "up",
+            "s": "down",
+            "a": "left",
+            "d": "right"
+        }
+
+        if direction not in directions:
+            print("Invalid direction.")
+            continue
+
+        result = move_player(map_state, directions[direction])
+
+        if result == "blocked":
+            print("You cannot move beyond the map!")
+        elif result == "monster_encounter":
+            print("A monster appears!")
+            return "monster"
+        elif result == "returned_to_town":
+            print("You made it back to town!")
+            return "town"
+
+
+def respawn_monster(map_state):
+    """Place monster at a random location not occupied by player or town."""
+    occupied = [
+        map_state["player_position"],
+        map_state["town_position"]
+    ]
+
+    while True:
+        new_position = (random.randint(0, 9), random.randint(0, 9))
+
+        if new_position not in occupied:
+            map_state["monster_position"] = new_position
+            return
+
+
+# -------------------- SAVE / LOAD --------------------
+
 def save_game(state):
-    """Save the player's current game state to a JSON file."""
+    """Save the player's current game to a JSON file."""
     save_data = {
         "player_name": state["player_name"],
         "player_health": state["player_health"],
         "player_gold": state["player_gold"],
-        "player_inventory": state["player_inventory"]
+        "player_inventory": state["player_inventory"],
+        "map_state": state["map_state"]
     }
 
     with open("savegame.json", "w") as save_file:
@@ -377,7 +521,7 @@ def save_game(state):
 
 
 def load_game():
-    """Load a saved game from a JSON file."""
+    """Load player state from JSON and restore equipment references."""
     try:
         with open("savegame.json", "r") as save_file:
             state = json.load(save_file)
@@ -391,6 +535,20 @@ def load_game():
             elif item.get("equipped") and item["type"] == "shield":
                 state["equipped_shield"] = item
 
+        if "map_state" not in state:
+            state["map_state"] = create_map_state()
+        else:
+            map_state = state["map_state"]
+            map_state["player_position"] = tuple(
+                map_state["player_position"]
+            )
+            map_state["town_position"] = tuple(
+                map_state["town_position"]
+            )
+            map_state["monster_position"] = tuple(
+                map_state["monster_position"]
+            )
+
         print("Game loaded successfully!")
         return state
 
@@ -403,7 +561,6 @@ def load_game():
         return None
 
 
-
-
 if __name__ == "__main__":
     print_welcome()
+
