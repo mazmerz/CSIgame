@@ -1,4 +1,3 @@
-
 """
 Run the main adventure game.
 
@@ -7,19 +6,24 @@ fight monsters, shop, manage inventory, and save progress.
 """
 
 import gamefunctions
+import WanderingMonster
 
 
 def new_game():
-    """Create and return a new player state."""
-    return {
+    """Create and return a new player state with one wandering monster."""
+    state = {
         "player_name": gamefunctions.get_player_name(),
         "player_health": 30,
         "player_gold": 1000,
         "player_inventory": [],
         "equipped_weapon": None,
         "equipped_shield": None,
-        "map_state": gamefunctions.create_map_state()
+        "map_state": gamefunctions.create_map_state(),
+        "monsters": []
     }
+    gamefunctions.spawn_monsters(state, 1)
+    return state
+
 
 
 def main():
@@ -27,10 +31,8 @@ def main():
     print("\n===== Adventure Game =====")
     print("1. Start a new game")
     print("2. Load a saved game")
-
     while True:
         choice = input("Choose an option: ").strip()
-
         if choice == "1":
             state = new_game()
             break
@@ -46,21 +48,13 @@ def main():
 
     gamefunctions.print_welcome()
     print(f"\nWelcome, {state['player_name']}!")
-
     while True:
         action = gamefunctions.get_town_action(state)
-
         if action == "1":
             while True:
-                result = gamefunctions.map_interface(state["map_state"])
-
+                result = gamefunctions.map_interface(state)
                 if result == "town":
                     break
-
-                elif result == "monster":
-                    gamefunctions.fight_monster(state)
-                    gamefunctions.respawn_monster(state["map_state"])
-
         elif action == "2":
             gamefunctions.sleep(state)
         elif action == "3":
@@ -78,4 +72,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

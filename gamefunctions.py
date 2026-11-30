@@ -1,4 +1,3 @@
-
 """
 Provide helper functions for the text-based adventure game.
 
@@ -8,6 +7,7 @@ saving/loading, and map exploration.
 
 import random
 import json
+import WanderingMonster
 
 
 MAX_HEALTH = 30
@@ -282,19 +282,44 @@ def get_user_fight_action():
         print("Invalid choice. Enter 1 or 2.")
 
 
-def fight_monster(state):
-    """Run combat and update the player's state."""
+def fight_monster(state, wandering_monster=None):
+    """Fight either a map monster or a randomly generated monster."""
     if state["player_health"] <= 0:
         print("You are too weak to fight. Sleep to restore your HP.")
-        return
+        return False
 
-    monster = random_monster()
-    print(f"\nA {monster['name']} appears!")
+    if wandering_monster is None:
+        monster = random_monster()
+        monster_name = monster["name"]
+        monster_health = monster["health"]
+        monster_power = monster["power"]
+        monster_reward = monster["money"]
+    else:
+        monster_name = wandering_monster.monster_type
+        monster_health = wandering_monster.hp
+        if monster_name == "Goblin":
+            monster_power = random.randint(2, 5)
+            monster_reward = random.randint(10, 50)
+            description = "A goblin rushes toward you with a sharp dagger."
+        elif monster_name == "Orc":
+            monster_power = random.randint(6, 10)
+            monster_reward = random.randint(50, 150)
+            description = "A large orc blocks your path with a heavy axe."
+        else:
+            monster_power = random.randint(12, 20)
+            monster_reward = random.randint(200, 500)
+            description = "A massive dragon breathes smoke from its nostrils."
+        monster = {"name": monster_name, "description": description,
+                  "health": monster_health, "power": monster_power,
+                  "money": monster_reward}
+
+    print(f"\nA {monster_name} appears!")
     print(monster["description"])
+
 
     while state["player_health"] > 0 and monster["health"] > 0:
         print(f"\nYour HP: {state['player_health']}")
-        print(f"{monster['name']} HP: {monster['health']}")
+        print(f"{monster_name} HP: {monster['health']}")
         print(f"Your gold: {state['player_gold']}")
 
         action = get_user_fight_action()
@@ -302,17 +327,10 @@ def fight_monster(state):
             print("You ran away!")
             break
 
-        bombs = [
-            item for item in state["player_inventory"]
-            if item["type"] == "special"
-            and item.get("target") == monster["name"]
-        ]
-
+        bombs = [item for item in state["player_inventory"]
+                 if item["type"] == "special" and item.get("target") == monster_name]
         if bombs:
-            use_bomb = input(
-                "Use Fire Bomb to defeat this monster? (y/n): "
-            ).strip().lower()
-
+            use_bomb = input("Use Fire Bomb to defeat this monster? (y/n): ").strip().lower()
             if use_bomb == "y":
                 monster["health"] = 0
                 state["player_inventory"].remove(bombs[0])
@@ -321,12 +339,10 @@ def fight_monster(state):
 
         damage = random.randint(5, 10)
         weapon = state["equipped_weapon"]
-
         if weapon and weapon["currentDurability"] > 0:
             damage += 5
             weapon["currentDurability"] -= 1
             print("Your sword adds 5 damage!")
-
             if weapon["currentDurability"] <= 0:
                 weapon["currentDurability"] = 0
                 print("Your sword broke!")
@@ -335,32 +351,30 @@ def fight_monster(state):
 
         monster["health"] -= damage
         print(f"You deal {damage} damage!")
-
         if monster["health"] > 0:
             damage = random.randint(1, monster["power"])
             shield = state["equipped_shield"]
-
             if shield and shield["currentDurability"] > 0:
                 damage = max(0, damage - 3)
                 shield["currentDurability"] -= 1
                 print("Your shield blocks some damage!")
-
                 if shield["currentDurability"] <= 0:
                     shield["currentDurability"] = 0
                     print("Your shield broke!")
                     shield["equipped"] = False
                     state["equipped_shield"] = None
-
             state["player_health"] -= damage
             print(f"The monster deals {damage} damage!")
 
+    defeated = monster["health"] <= 0
     if state["player_health"] <= 0:
         state["player_health"] = 0
         print("You passed out! Return to town and sleep.")
-    elif monster["health"] <= 0:
+    elif defeated:
         state["player_gold"] += monster["money"]
-        print(f"You defeated the {monster['name']}!")
+        print(f"You defeated the {monster_name}!")
         print(f"You earned {monster['money']} gold!")
+    return defeated
 
 
 def sleep(state):
@@ -377,28 +391,62 @@ def sleep(state):
 
 # -------------------- MAP MODEL / INTERFACE --------------------
 
+GRID_WIDTH = 10
+GRID_HEIGHT = 10
+
+
 def create_map_state():
-    """Create and return a new 10 by 10 map state."""
+    """Create the player and town positions for a 10x10 map."""
     town = (9, 9)
-    player = town
-
-    monster = (random.randint(0, 8), random.randint(0, 8))
-
-    return {
-        "player_position": player,
-        "town_position": town,
-        "monster_position": monster,
-        "has_left_town": False
-    }
+    return {"player_position": town, "town_position": town,
+            "has_left_town": False}
 
 
-def move_player(game_state, direction):
-    """
-    Move player one grid space.
-    Returns moved, blocked, returned_to_town, or monster_encounter.
-    """
-    x, y = game_state["player_position"]
+def draw_map(state):
+    """Display the player, town, and all monsters without changing state."""
+    map_state = state["map_state"]
+    grid = [["." for _ in range(GRID_WIDTH)] for _ in range(GRID_HEIGHT)]
+    tx, ty = map_state["town_position"]
+    px, py = map_state["player_position"]
+    grid[ty][tx] = "T"
+    for monster in state["monsters"]:
+        grid[monster.y][monster.x] = "M"
+    grid[py][px] = "P"
+    print("\n===== World Map =====")
+    for row in grid:
+        print(" ".join(row))
+    print("\nW = Up | S = Down | A = Left | D = Right | Q = Return to town menu")
 
+
+def spawn_monsters(state, amount):
+    """Spawn monsters on open spaces, respecting player and town positions."""
+    map_state = state["map_state"]
+    occupied = [(m.x, m.y) for m in state["monsters"]]
+    forbidden = [map_state["player_position"], map_state["town_position"]]
+    for _ in range(amount):
+        monster = WanderingMonster.WanderingMonster.random_spawn(
+            occupied, forbidden, GRID_WIDTH, GRID_HEIGHT)
+        if monster is None:
+            break
+        state["monsters"].append(monster)
+        occupied.append((monster.x, monster.y))
+
+
+def move_monsters(state):
+    """Move each monster once while preventing collisions and protected tiles."""
+    map_state = state["map_state"]
+    forbidden = [map_state["player_position"], map_state["town_position"]]
+    moved_positions = []
+    for monster in state["monsters"]:
+        occupied = [(other.x, other.y) for other in state["monsters"] if other is not monster]
+        occupied.extend(moved_positions)
+        monster.move(occupied, forbidden, GRID_WIDTH, GRID_HEIGHT)
+        moved_positions.append((monster.x, monster.y))
+
+
+def move_player(map_state, direction):
+    """Move the player one square; report blocked, town, or ordinary movement."""
+    x, y = map_state["player_position"]
     if direction == "up":
         y -= 1
     elif direction == "down":
@@ -409,154 +457,106 @@ def move_player(game_state, direction):
         x += 1
     else:
         return "blocked"
-
-    if x < 0 or x > 9 or y < 0 or y > 9:
+    if not (0 <= x < GRID_WIDTH and 0 <= y < GRID_HEIGHT):
         return "blocked"
-
-    game_state["player_position"] = (x, y)
-
-    if (x, y) != game_state["town_position"]:
-        game_state["has_left_town"] = True
-
-    if (x, y) == game_state["monster_position"]:
-        return "monster_encounter"
-
-    if (x, y) == game_state["town_position"]:
-        if game_state["has_left_town"]:
-            return "returned_to_town"
-
+    map_state["player_position"] = (x, y)
+    if (x, y) != map_state["town_position"]:
+        map_state["has_left_town"] = True
+    if (x, y) == map_state["town_position"] and map_state["has_left_town"]:
+        return "returned_to_town"
     return "moved"
 
 
-def display_map(map_state):
-    """Display the map based on its current state."""
-    print("\n===== World Map =====")
-
-    for y in range(10):
-        row = []
-
-        for x in range(10):
-            position = (x, y)
-
-            if position == map_state["player_position"]:
-                symbol = "P"
-            elif position == map_state["town_position"]:
-                symbol = "T"
-            elif position == map_state["monster_position"]:
-                symbol = "M"
-            else:
-                symbol = "."
-
-            row.append(symbol)
-
-        print(" ".join(row))
-
-    print("\nW = Up | S = Down | A = Left | D = Right")
-    print("Q = Return to town menu")
-
-
-def map_interface(map_state):
-    """Run the map interface until town or monster is reached."""
+def map_interface(state):
+    """Explore; check encounters before monsters move, then draw the map."""
+    directions = {"w": "up", "s": "down", "a": "left", "d": "right"}
     while True:
-        display_map(map_state)
+        draw_map(state)
         direction = input("Move (W/A/S/D) or Q: ").strip().lower()
-
         if direction == "q":
             return "town"
-
-        directions = {
-            "w": "up",
-            "s": "down",
-            "a": "left",
-            "d": "right"
-        }
-
         if direction not in directions:
             print("Invalid direction.")
             continue
-
-        result = move_player(map_state, directions[direction])
-
+        result = move_player(state["map_state"], directions[direction])
         if result == "blocked":
             print("You cannot move beyond the map!")
-        elif result == "monster_encounter":
-            print("A monster appears!")
-            return "monster"
-        elif result == "returned_to_town":
+            continue
+
+        # Player encounters are checked before monster movement.
+        player_position = state["map_state"]["player_position"]
+        encountered = next((m for m in state["monsters"]
+                         if (m.x, m.y) == player_position), None)
+        if encountered is not None:
+            defeated = fight_monster(state, encountered)
+            if defeated:
+                state["monsters"].remove(encountered)
+                if not state["monsters"]:
+                    spawn_monsters(state, 2)
+
+        # Every valid player movement triggers one monster movement cycle.
+        move_monsters(state)
+        draw_map(state)
+
+        if result == "returned_to_town":
             print("You made it back to town!")
             return "town"
-
-
-def respawn_monster(map_state):
-    """Place monster at a random location not occupied by player or town."""
-    occupied = [
-        map_state["player_position"],
-        map_state["town_position"]
-    ]
-
-    while True:
-        new_position = (random.randint(0, 9), random.randint(0, 9))
-
-        if new_position not in occupied:
-            map_state["monster_position"] = new_position
-            return
+        if state["player_health"] <= 0:
+            print("You are unconscious. Returning to town.")
+            state["map_state"]["player_position"] = state["map_state"]["town_position"]
+            state["map_state"]["has_left_town"] = False
+            return "town"
 
 
 # -------------------- SAVE / LOAD --------------------
 
 def save_game(state):
-    """Save the player's current game to a JSON file."""
+    """Save player, map, inventory, and wandering monsters as JSON data."""
+    map_state = state["map_state"].copy()
+    map_state["player_position"] = list(map_state["player_position"])
+    map_state["town_position"] = list(map_state["town_position"])
     save_data = {
         "player_name": state["player_name"],
         "player_health": state["player_health"],
         "player_gold": state["player_gold"],
         "player_inventory": state["player_inventory"],
-        "map_state": state["map_state"]
+        "map_state": map_state,
+        "monsters": [monster.to_dict() for monster in state["monsters"]]
     }
-
     with open("savegame.json", "w") as save_file:
         json.dump(save_data, save_file, indent=4)
-
     print("Game saved successfully!")
 
 
 def load_game():
-    """Load player state from JSON and restore equipment references."""
+    """Load saved state and reconstruct equipment and monster objects."""
     try:
         with open("savegame.json", "r") as save_file:
             state = json.load(save_file)
-
         state["equipped_weapon"] = None
         state["equipped_shield"] = None
-
         for item in state["player_inventory"]:
             if item.get("equipped") and item["type"] == "weapon":
                 state["equipped_weapon"] = item
             elif item.get("equipped") and item["type"] == "shield":
                 state["equipped_shield"] = item
-
-        if "map_state" not in state:
-            state["map_state"] = create_map_state()
-        else:
-            map_state = state["map_state"]
-            map_state["player_position"] = tuple(
-                map_state["player_position"]
-            )
-            map_state["town_position"] = tuple(
-                map_state["town_position"]
-            )
-            map_state["monster_position"] = tuple(
-                map_state["monster_position"]
-            )
-
+        map_state = state.get("map_state")
+        if not map_state:
+            map_state = create_map_state()
+        map_state["player_position"] = tuple(map_state["player_position"])
+        map_state["town_position"] = tuple(map_state["town_position"])
+        map_state.setdefault("has_left_town", False)
+        state["map_state"] = map_state
+        state["monsters"] = [
+            WanderingMonster.WanderingMonster.from_dict(item)
+            for item in state.get("monsters", [])
+        ]
         print("Game loaded successfully!")
         return state
-
     except FileNotFoundError:
         print("No saved game was found.")
         return None
-
-    except (json.JSONDecodeError, KeyError, TypeError):
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
         print("The save file is invalid or damaged.")
         return None
 
